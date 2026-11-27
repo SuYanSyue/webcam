@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#000000">
+<title>Webcam 即時影像</title>
+<style>
+*{box-sizing:border-box} html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font:15px system-ui,-apple-system,sans-serif} #stage{position:fixed;inset:0;background:#000} video{width:100%;height:100%;object-fit:contain;display:block} video.cover{object-fit:cover} video.mirror{transform:scaleX(-1)} #panel{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:calc(env(safe-area-inset-left,0px) + 10px);right:calc(env(safe-area-inset-right,0px) + 10px);padding:12px;background:#161616df;border:1px solid #ffffff30;border-radius:16px;backdrop-filter:blur(16px);display:flex;gap:8px;flex-wrap:wrap;align-items:center;max-height:75dvh;overflow:auto} button,select{font:inherit;color:#fff;background:#303030;border:1px solid #ffffff30;border-radius:9px;min-height:44px;padding:8px 12px;max-width:100%} button{cursor:pointer} button:disabled,select:disabled{opacity:.5} #start{background:#1768dc} #camera{flex:1;min-width:140px} #status{flex-basis:100%;font-size:13px;color:#c4c4c4;overflow-wrap:anywhere} #hint{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center;width:85%;color:#aaa;pointer-events:none} #hint strong{font-size:24px;color:#fff;display:block;margin-bottom:12px} #restore{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);right:calc(env(safe-area-inset-right,0px) + 12px);opacity:.45} [hidden]{display:none!important}
+</style>
+</head><body>
+<main id="stage"><video id="video" autoplay muted playsinline></video><div id="hint"><strong>Webcam 即時影像</strong>按下「啟動攝影機」開始</div>
+<section id="panel" aria-label="攝影機控制">
+<button id="start">啟動攝影機</button><button id="stop" disabled>停止</button>
+<select id="camera" aria-label="攝影機"><option value="">預設攝影機</option></select>
+<select id="resolution" aria-label="解析度"><option value="auto">自動解析度</option><option value="640x480">VGA · 640 × 480</option><option value="1280x720" selected>HD · 1280 × 720</option><option value="1920x1080">FHD · 1920 × 1080</option><option value="2560x1440">QHD · 2560 × 1440</option><option value="3840x2160">4K · 3840 × 2160</option><option value="1280x960">1280 × 960 (4:3)</option><option value="1600x1200">1600 × 1200 (4:3)</option></select>
+<button id="fit">完整影像</button><button id="mirror" aria-pressed="false">鏡像：關</button><button id="full">全螢幕</button><button id="hide">隱藏介面</button><div id="status" role="status" aria-live="polite">尚未啟動</div></section>
+<button id="restore" hidden aria-label="顯示控制面板">☰</button></main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const video=$('video'), camera=$('camera'), resolution=$('resolution'), status=$('status');
+let stream=null,busy=false,generation=0;
+function message(s){status.textContent=s;}
+function controls(){ $('start').disabled=busy||!!stream; $('stop').disabled=!(stream||busy); camera.disabled=busy; resolution.disabled=busy; }
+function release(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
+function stop(){generation++;release();busy=false;controls();$('hint').hidden=false;message('攝影機已停止');}
+async function listCameras(){if(!navigator.mediaDevices?.enumerateDevices)return;const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');const selected=stream?.getVideoTracks()[0]?.getSettings().deviceId||camera.value;camera.replaceChildren(new Option('預設攝影機',''));devices.forEach((d,i)=>{if(d.deviceId)camera.add(new Option(d.label||`攝影機 ${i+1}`,d.deviceId));});if([...camera.options].some(o=>o.value===selected))camera.value=selected;}
+function report(){if(!stream)return;const s=stream.getVideoTracks()[0].getSettings();const w=video.videoWidth||s.width,h=video.videoHeight||s.height;const requested=resolution.value;message(`實際影像：${w&&h?`${w} × ${h}`:'讀取中'}${s.frameRate?` · 約 ${Math.round(s.frameRate)} fps（設定值）`:''}${requested!=='auto'&&w&&h&&requested!==`${w}x${h}`&&requested!==`${h}x${w}`?' · 裝置提供替代解析度':''}`);}
+async function start(){if(busy)return;if(!navigator.mediaDevices?.getUserMedia){message('無法使用攝影機：請透過 HTTPS 網站開啟，並使用支援的瀏覽器。');return;}const token=++generation;busy=true;const id=camera.value;release();controls();message('正在啟動攝影機…');const v={};if(id)v.deviceId={exact:id};else v.facingMode={ideal:'environment'};if(resolution.value!=='auto'){const [w,h]=resolution.value.split('x').map(Number);v.width={ideal:w};v.height={ideal:h};}try{const next=await navigator.mediaDevices.getUserMedia({video:v,audio:false});if(token!==generation){next.getTracks().forEach(t=>t.stop());return;}stream=next;video.srcObject=next;await video.play();if(token!==generation)return;$('hint').hidden=true;next.getVideoTracks()[0].addEventListener('ended',()=>{if(stream===next){stop();message('攝影機已中斷，請重新連接並啟動。');}});report();try{await listCameras();}catch(e){console.warn(e);}}catch(e){if(token!==generation)return;release();$('hint').hidden=false;const errors={NotAllowedError:'未取得攝影機權限，請檢查 Safari 網站設定。',NotFoundError:'找不到攝影機，請確認裝置連接。',NotReadableError:'攝影機無法讀取，可能正由其他 App 使用。',OverconstrainedError:'攝影機已移除或不支援目前設定，請重新選擇。',AbortError:'攝影機啟動中斷，請重試。'};message(errors[e.name]||`無法啟動：${e.message}`);}finally{if(token===generation){busy=false;controls();}}}
+$('start').onclick=start;$('stop').onclick=stop;camera.onchange=()=>{if(stream)start();};resolution.onchange=()=>{if(stream)start();};video.addEventListener('loadedmetadata',report);video.addEventListener('resize',report);
+$('fit').onclick=()=>{$('fit').textContent=video.classList.toggle('cover')?'滿版裁切':'完整影像';};$('mirror').onclick=()=>{const on=video.classList.toggle('mirror');$('mirror').textContent=`鏡像：${on?'開':'關'}`;$('mirror').setAttribute('aria-pressed',String(on));};
+function hide(on){$('panel').hidden=on;$('restore').hidden=!on;}$('hide').onclick=()=>hide(true);$('restore').onclick=()=>hide(false);video.onclick=()=>{if($('panel').hidden)hide(false);};
+$('full').onclick=async()=>{try{if(document.fullscreenElement){await document.exitFullscreen();}else if(document.documentElement.requestFullscreen){await document.documentElement.requestFullscreen();}else{hide(true);}}catch(e){hide(true);}};document.addEventListener('fullscreenchange',()=>{$('full').textContent=document.fullscreenElement?'退出全螢幕':'全螢幕';});
+if(!document.documentElement.requestFullscreen)$('full').textContent='沉浸模式';
+if(navigator.mediaDevices){listCameras().catch(()=>{});navigator.mediaDevices.addEventListener?.('devicechange',()=>listCameras().catch(()=>{}));}window.addEventListener('pagehide',stop);controls();
+</script></body></html>
